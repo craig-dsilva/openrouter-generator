@@ -60,13 +60,8 @@ async def image(prompt: Prompt, API_KEY_REF: str = Depends(get_user_api_key)):
 
     payload = {
         "model": prompt.model,
-        "messages": [
-            {
-                "role": "user",
-                "content": prompt.message
-            }
-        ],
-        "modalities": ["image"]
+        "prompt":prompt.message,
+        "response_format": "url"
     }
 
     try:
