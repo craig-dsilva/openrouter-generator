@@ -5,7 +5,7 @@ import os
 from fastapi import FastAPI, Header, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from typing import Annotated
 from pathlib import Path
@@ -37,7 +37,6 @@ app.mount("/assets", StaticFiles(directory=os.path.join(static_dir, "assets")), 
 # Mounts image directory as route
 os.makedirs("images", exist_ok=True)
 app.mount("/images", StaticFiles(directory="images"), name="images")
-app.mount("/", StaticFiles(directory="../client/dist", html=True), name="client")
 
 NonEmptyStr = Annotated[str, Field(min_length=1)]
 
@@ -52,27 +51,36 @@ def serve_react(full_path: str):
 @app.post("/image", status_code=200)
 async def image(prompt: Prompt, API_KEY_REF: str = Depends(get_user_api_key)):
     file_name = f"./images/{datetime.datetime.now()}.png"
-    url = "https://openrouter.ai/api/v1/chat/completions"
+    url = "https://openrouter.ai/api/v1/images"
 
     headers = {
         "Authorization": f"Bearer {API_KEY_REF}",
         "Content-Type": "application/json"
     }
-    
+
     payload = {
         "model": prompt.model,
-        "messages": [
-            {
-                "role": "user",
-                "content": prompt.message
-            }
-        ],
-        "modalities": ["image"]
+        "prompt":prompt.message,
+        "response_format": "url"
     }
 
-    response = requests.post(url, headers=headers, json=payload)
-    result = response.json()
+    try:
+        response = requests.post(url, headers=headers, json=payload, timeout=60)
+        response.raise_for_status()
+        result = response.json()
+    except requests.Timeout as exc:
+        raise HTTPException(status_code=504, detail="Image generation request timed out") from exc
+    except requests.HTTPError as exc:
+        try:
+            error = exc.response.json()["error"] if exc.response is not None else str(exc)
+        except (ValueError, KeyError, TypeError):
+            error = exc.response.text if exc.response is not None else str(exc)
+        print({"error": error})
+        status_code = exc.response.status_code if exc.response is not None else 502
+        return JSONResponse(status_code=status_code, content={"error": error})
 
+    if not isinstance(result, dict):
+        raise HTTPException(status_code=502, detail="Image generation provider returned an invalid response")
 
     if result.get("choices"):
         message = result["choices"][0]["message"]
@@ -87,3 +95,6 @@ async def image(prompt: Prompt, API_KEY_REF: str = Depends(get_user_api_key)):
     # Send the response from OpenRouter to the client
     return {"result": result, "file_name": file_name}
 
+
+# Registered last so the static root never shadows API routes/methods
+app.mount("/", StaticFiles(directory="../client/dist", html=True), name="client")
