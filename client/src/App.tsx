@@ -41,13 +41,14 @@ const App = () => {
         body: JSON.stringify({ model, message }),
       });
       const data = await res.json();
+      if (res.status === 402) throw new Error(data.error.message);
       const imageName = data.file_name.replace("./", "http://localhost:8000/");
       setImageFile(imageName);
       setMessage("");
     } catch (error) {
       console.error(error);
       setError(error instanceof Error ? error.message : "An error occurred");
-      setTimeout(() => setError(""), 3000);
+      setTimeout(() => setError(""), 10000);
     }
   };
 
